@@ -1698,7 +1698,8 @@ static int wpa_supplicant_get_psk(struct wpa_supplicant *wpa_s,
 
 
 static void wpas_update_allowed_key_mgmt(struct wpa_supplicant *wpa_s,
-					 struct wpa_ssid *ssid)
+					 struct wpa_ssid *ssid,
+					 struct wpa_bss *bss)
 {
 	int akm_count = wpa_s->max_num_akms;
 	u8 capab = 0;
@@ -1797,6 +1798,19 @@ static void wpas_update_allowed_key_mgmt(struct wpa_supplicant *wpa_s,
 	if (!((wpa_s->allowed_key_mgmts &
 	       (WPA_KEY_MGMT_SAE | WPA_KEY_MGMT_SAE_EXT_KEY)) && capab))
 		return;
+
+	/* A WPA2-Personal connection to an AP that does not advertise the RSNXE
+	 * goes without the RSNXE, as sme_send_authentication() does it for the
+	 * SME of wpa_supplicant: some APs reject EAPOL-Key msg 2/4 that carries
+	 * the RSNXE (deauthentication with reason 23 right after it). The SAE
+	 * AKMs stay allowed to the driver. */
+	if (bss && wpa_s->wpa_proto == WPA_PROTO_RSN &&
+	    wpa_key_mgmt_wpa_psk_no_sae(wpa_s->key_mgmt) &&
+	    !wpa_bss_get_rsnxe(wpa_s, bss, ssid, false)) {
+		wpa_dbg(wpa_s, MSG_DEBUG,
+			"RSN: Omit RSNXE for WPA2-Personal AP without RSNXE");
+		return;
+	}
 
 	if (!wpa_s->rsnxe_len) {
 		wpa_s->rsnxe_len = 3;
@@ -2395,13 +2409,13 @@ int wpa_supplicant_set_suites(struct wpa_supplicant *wpa_s,
 #else
 	if (wpa_key_mgmt_cross_akm(wpa_s->key_mgmt) &&
 	    !(wpa_s->drv_flags & WPA_DRIVER_FLAGS_SME))
-		wpas_update_allowed_key_mgmt(wpa_s, ssid);
+		wpas_update_allowed_key_mgmt(wpa_s, ssid, bss);
 #endif /* (CONFIG_DRIVER_NL80211_BRCM && !WIFI_BRCM_OPEN_SOURCE_MULTI_AKM) ||
 	* CONFIG_DRIVER_NL80211_SYNA */
 #else
 	if (wpa_key_mgmt_cross_akm(wpa_s->key_mgmt) &&
 	    !(wpa_s->drv_flags & WPA_DRIVER_FLAGS_SME))
-		wpas_update_allowed_key_mgmt(wpa_s, ssid);
+		wpas_update_allowed_key_mgmt(wpa_s, ssid, bss);
 #endif /* MAINLINE_SUPPLICANT */
 
 	return 0;
